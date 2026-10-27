@@ -142,7 +142,14 @@ def Level1_HYPSO(
     # Add attributes
     if verbose: log.debug('Add important attributes')
     sensor_version = str(ds_corrections.radiometric_coefficients_version)
-    ds.attrs[str(names.sensor)] = f"{ds_root.attrs['sat_id']}_{sensor_version}"
+    # Polymer's defaults_hypso2 picks its default band set from the sensor
+    # name and only knows 'original', 'moved' and 'adjusted'. The V3 'abs'
+    # coefficients (V3 'moved' with adjusted absolute gains) have the 'moved'
+    # band layout, so report them as 'moved'; the real version is kept in
+    # radiometric_coefficients_version.
+    polymer_sensor_version = {"abs": "moved"}.get(sensor_version, sensor_version)
+    ds.attrs[str(names.sensor)] = f"{ds_root.attrs['sat_id']}_{polymer_sensor_version}"
+    ds.attrs['radiometric_coefficients_version'] = sensor_version
     ds.attrs[str(names.platform)] = 'HYPSO'
     ds.attrs[str(names.resolution)] = 40
     ds.attrs[str(names.product_name)] = filepath.name
