@@ -144,11 +144,14 @@ def Level1_HYPSO(
     sensor_version = str(ds_corrections.radiometric_coefficients_version)
     # Polymer's defaults_hypso2 picks its default band set from the sensor
     # name and only knows 'original', 'moved' and 'adjusted'. The V3 'abs'
-    # coefficients (V3 'moved' with adjusted absolute gains) and 'v1' (lab
-    # gains with the 'moved' spectral calibration) have the 'moved' band
+    # coefficients (V3 'moved' with adjusted absolute gains) and 'v1v2spec'
+    # (lab gains with the 'moved' spectral calibration) have the 'moved' band
     # layout, so report them as 'moved'; the real version is kept in
-    # radiometric_coefficients_version.
-    polymer_sensor_version = {"abs": "moved", "v1": "moved"}.get(sensor_version, sensor_version)
+    # radiometric_coefficients_version. 'v1' (complete lab calibration) has
+    # lab band names, which match neither Polymer default set, so it is also
+    # reported as 'moved' and its runs must set bands_corr/bands_oc/bands_rw/
+    # band_cloudmask explicitly.
+    polymer_sensor_version = {"abs": "moved", "v1": "moved", "v1v2spec": "moved"}.get(sensor_version, sensor_version)
     ds.attrs[str(names.sensor)] = f"{ds_root.attrs['sat_id']}_{polymer_sensor_version}"
     ds.attrs['radiometric_coefficients_version'] = sensor_version
     ds.attrs[str(names.platform)] = 'HYPSO'
