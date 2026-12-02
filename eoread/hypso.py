@@ -71,9 +71,18 @@ def Level1_HYPSO(
     chunks = format_chunks(chunks)
     chunks_raw = {"lines": chunks[str(names.rows)], "samples": chunks[str(names.columns)]}
 
-    ds_root = xr.open_dataset(filepath)
-    ds_products = xr.open_dataset(filepath, group="products", chunks=chunks_raw)
-    ds_nav = xr.open_dataset(filepath, group="geometry", chunks=chunks_raw)
+    # hypso-package product format 3.0: an L1B (TOA radiance, georeferenced) with the
+    # radiance bands (Lt_<nm>) and the geometry (latitude, longitude, angles) in the
+    # root group. Older layouts (/products, /geometry; radiance in an "L1C") are not read.
+    ds_root = xr.open_dataset(filepath, chunks=chunks_raw, decode_coords=False)   # latitude and longitude as plain variables
+    level = ds_root.attrs.get('processing_level')
+    version = str(ds_root.attrs.get('product_format_version', ''))
+    if level != 'L1B' or not version.startswith('3'):
+        raise ValueError(f'{filepath.name}: POLYMER reads HYPSO L1B (TOA radiance) products of format 3.x, '
+                         f'not {level} of format {version or "unknown"}')
+    bands = sorted((x for x in ds_root.data_vars if str(x).startswith('Lt_')), key=lambda x: int(ds_root[x].attrs['band']))
+    ds_products = ds_root[bands]
+    ds_nav = ds_root
     ds_corrections = xr.open_dataset(filepath, group="metadata/corrections")
 
     # get geographical coordinates and angles
@@ -110,7 +119,7 @@ def Level1_HYPSO(
     # Polymer expects F0 at the acquisition date (rho = pi L / (mus F0)); other
     # readers get it from the product (e.g. OLCI solar_flux) or read Rtoa
     # directly. HYPSO products carry the band-averaged (SRF-weighted) F0 at
-    # 1 AU in metadata/srf/esun - the F0 hypso-package used for L1D - and the
+    # 1 AU in metadata/srf/F0 - the F0 hypso-package used for L1D - and the
     # Earth-Sun distance in that group's earth_sun_distance_au, so use those,
     # divided by d^2. Changed 2026-10-23: previously the 1 nm LISIRD spectrum
     # point-interpolated at the band centres, with no distance term.
@@ -181,9 +190,8 @@ def _hypso_f0_and_distance(filepath: Path, cwav, acquired):
     Band-averaged F0 at 1 AU (mW m-2 nm-1) for each band in cwav, and the
     Earth-Sun distance (AU).
 
-    F0: the file's metadata/srf/esun, else the <sensor>_esun.nc hypso-package
-    writes next to the file, else None. Each band takes the F0 entry nearest
-    its central wavelength (must be within 1 nm).
+    F0: the file's metadata/srf/F0 (format 3.0). Each band takes the F0 entry
+    nearest its central wavelength (must be within 1 nm).
     d: the file's metadata/srf earth_sun_distance_au attribute, else computed
     from the acquisition date.
     """
@@ -191,16 +199,11 @@ def _hypso_f0_and_distance(filepath: Path, cwav, acquired):
     d = None
     try:
         with xr.open_dataset(filepath, group="metadata/srf") as g:
-            if 'esun' in g and 'esun_wavelengths' in g:
-                esun, esun_wl = g['esun'].values, g['esun_wavelengths'].values
+            if 'F0' in g and 'F0_wavelengths' in g:
+                esun, esun_wl = g['F0'].values, g['F0_wavelengths'].values
             d = g.attrs.get('earth_sun_distance_au')
     except OSError:
         pass
-    if esun is None:
-        siblings = sorted(Path(filepath).parent.glob('*_esun.nc'))
-        if len(siblings) == 1:
-            with xr.open_dataset(siblings[0]) as s:
-                esun, esun_wl = s['esun'].values, s['wav_esun'].values
     if d is None:
         d = _earth_sun_distance(acquired)
     if esun is None:
